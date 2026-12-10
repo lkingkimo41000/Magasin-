@@ -1,0 +1,64 @@
+name: Build APK
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Prepare web files
+        run: |
+          mkdir -p www/libs
+          cp index.html www/index.html
+          curl -fL https://unpkg.com/html5-qrcode -o www/libs/html5-qrcode.min.js || true
+          curl -fL https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js -o www/libs/qrcode.min.js || true
+          [ -s www/libs/html5-qrcode.min.js ] && sed -i 's#https://unpkg.com/html5-qrcode#libs/html5-qrcode.min.js#' www/index.html || true
+          [ -s www/libs/qrcode.min.js ] && sed -i 's#https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js#libs/qrcode.min.js#' www/index.html || true
+
+      - name: Install and add Android
+        run: |
+          npm install
+          npx cap add android
+
+      - name: Icons and permissions
+        run: |
+          pip install pillow
+          python3 - <<'PY'
+          from PIL import Image, ImageDraw, ImageFont
+          F='/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
+          def mk(s,kind):
+              im=Image.new('RGBA',(s,s),(0,0,0,0)); d=ImageDraw.Draw(im)
+              if kind=='full': d.rounded_rectangle((0,0,s-1,s-1),s//5,fill=(79,70,229,255)); k=.36
+              elif kind=='round': d.ellipse((0,0,s-1,s-1),fill=(79,70,229,255)); k=.34
+              else: k=.22
+              d.text((s/2,s/2),'POS',font=ImageFont.truetype(F,int(s*k)),fill='white',anchor='mm')
+              return im
+          for n,(a,f) in {'mdpi':(48,108),'hdpi':(72,162),'xhdpi':(96,216),'xxhdpi':(144,324),'xxxhdpi':(192,432)}.items():
+              p='android/app/src/main/res/mipmap-'+n+'/'
+              mk(a,'full').save(p+'ic_launcher.png'); mk(a,'round').save(p+'ic_launcher_round.png'); mk(f,'fg').save(p+'ic_launcher_foreground.png')
+          PY
+          echo '<?xml version="1.0" encoding="utf-8"?><resources><color name="ic_launcher_background">#4F46E5</color></resources>' > android/app/src/main/res/values/ic_launcher_background.xml
+          sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />#' android/app/src/main/AndroidManifest.xml
+
+      - name: Build APK
+        run: |
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MasterPOS-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
