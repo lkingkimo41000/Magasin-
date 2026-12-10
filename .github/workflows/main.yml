@@ -30,6 +30,7 @@ jobs:
         run: |
           npm install
           npx cap add android
+          cp SmsPlugin.java MainActivity.java android/app/src/main/java/com/mastermagasin/app/
 
       - name: Icons and permissions
         run: |
@@ -49,7 +50,7 @@ jobs:
               mk(a,'full').save(p+'ic_launcher.png'); mk(a,'round').save(p+'ic_launcher_round.png'); mk(f,'fg').save(p+'ic_launcher_foreground.png')
           PY
           echo '<?xml version="1.0" encoding="utf-8"?><resources><color name="ic_launcher_background">#4F46E5</color></resources>' > android/app/src/main/res/values/ic_launcher_background.xml
-          sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />#' android/app/src/main/AndroidManifest.xml
+          sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.SEND_SMS" />\n    <uses-feature android:name="android.hardware.telephony" android:required="false" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />#' android/app/src/main/AndroidManifest.xml
 
       - name: Build APK
         run: |
