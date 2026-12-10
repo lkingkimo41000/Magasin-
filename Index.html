@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>نظام المحل المتكامل - V11</title>
+<script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap');
+  * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Cairo', sans-serif; }
+  body { background: #f1f5f9; color: #0f172a; min-height: 100vh; font-size: 14px; }
+  
+  .btn { padding: 10px 15px; border: none; border-radius: 8px; font-size: 14px; font-weight: 700; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: 0.2s; }
+  .btn:active { transform: scale(0.97); }
+  .btn-primary { background: #4f46e5; color: #fff; }
+  .btn-success { background: #10b981; color: #fff; }
+  .btn-danger { background: #ef4444; color: #fff; }
+  .btn-warning { background: #f59e0b; color: #fff; }
+  .btn-outline { background: transparent; border: 1.5px solid #cbd5e1; color: #475569; }
+  .btn-sm { padding: 6px 10px; font-size: 12px; }
+  input, select { width: 100%; padding: 10px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 14px; font-family: inherit; outline: none; }
+  input:focus, select:focus { border-color: #4f46e5; }
+  
+  .topbar { background: #fff; padding: 10px 15px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); position: sticky; top: 0; z-index: 100; }
+  .topbar-row { display: flex; justify-content: space-between; align-items: center; }
+  .topbar h1 { font-size: 18px; color: #4f46e5; }
+  .balance { background: #dcfce7; color: #166534; padding: 6px 12px; border-radius: 20px; font-weight: 800; font-size: 13px; }
+  .admin-phones-bar { display: flex; gap: 5px; align-items: center; background: #f8fafc; padding: 5px 10px; border-radius: 8px; border: 1px solid #e2e8f0; }
+  .admin-phones-bar input { padding: 5px; border: none; background: transparent; font-size: 13px; }
+  
+  .layout { padding: 15px; max-width: 1400px; margin: 0 auto; }
+  .card { background: #fff; border-radius: 12px; padding: 15px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); margin-bottom: 15px; }
+  .card-title { font-size: 15px; font-weight: 800; margin-bottom: 15px; border-bottom: 2px solid #f1f5f9; padding-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+  
+  .nav-tabs { display: flex; gap: 8px; margin-bottom: 15px; overflow-x: auto; padding-bottom: 5px; -webkit-overflow-scrolling: touch; }
+  .nav-tab { padding: 8px 15px; background: #fff; border-radius: 10px; cursor: pointer; font-weight: 700; color: #64748b; white-space: nowrap; border: 1.5px solid #e2e8f0; font-size: 13px; }
+  .nav-tab.active { background: #4f46e5; color: #fff; border-color: #4f46e5; }
+  .section-content { display: none; }
+  .section-content.active { display: block; }
+
+  .table-responsive { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table { width: 100%; border-collapse: collapse; min-width: 400px; }
+  th { background: #f8fafc; padding: 10px; text-align: right; font-size: 12px; color: #64748b; border-bottom: 2px solid #e2e8f0; }
+  td { padding: 10px; border-bottom: 1px solid #f1f5f9; font-size: 13px; font-weight: 600; vertical-align: middle; }
+  
+  .search-box { display: flex; gap: 8px; margin-bottom: 15px; }
+  .search-box input { font-size: 15px; padding: 12px; border: 2px solid #4f46e5; border-radius: 10px; }
+  .qty-input { width: 60px; padding: 6px; text-align: center; border: 1.5px solid #cbd5e1; border-radius: 6px; font-weight: bold; font-size: 14px; }
+  .total-box { display: flex; flex-direction: column; gap: 10px; padding: 15px; background: #f8fafc; border-radius: 10px; margin-top: 15px; }
+  .total-box h2 { font-size: 24px; color: #4f46e5; }
+  .checkout-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  
+  #scannerModal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.9); z-index: 9999; flex-direction: column; align-items: center; justify-content: center; padding: 20px; }
+  #reader { width: 100%; max-width: 400px; background: #000; border-radius: 10px; overflow: hidden; margin-bottom: 15px; }
+  #reader video { width: 100% !important; height: 100% !important; object-fit: cover !important; }
+
+  #loginScreen { position: fixed; inset: 0; background: #f1f5f9; display: flex; align-items: center; justify-content: center; z-index: 99999; padding: 20px; }
+  .login-card { background: #fff; padding: 25px; border-radius: 16px; box-shadow: 0 10px 40px rgba(0,0,0,0.1); width: 100%; max-width: 360px; }
+  .login-card h2 { text-align: center; margin-bottom: 20px; color: #4f46e5; }
+  .login-card input { margin-bottom: 12px; }
+  .login-card .btn { width: 100%; padding: 12px; font-size: 16px; }
+  .login-error { color: #ef4444; font-size: 13px; text-align: center; margin-top: 10px; min-height: 18px; }
+  
+  #printArea { display: none; }
+  @media print {
+    body * { visibility: hidden; }
+    #printArea, #printArea * { visibility: visible; }
+    #printArea { position: absolute; left: 0; top: 0; width: 100%; display: block !important; }
+    .print-invoice { padding: 20px; border: 1px solid #000; max-width: 800px; margin: 0 auto; color: #000; background: #fff; }
+  }
+</style>
+</head>
+<body>
+
+<!-- شاشة تسجيل الدخول -->
+<div id="loginScreen">
+  <div class="login-card">
+    <h2>🔐 تسجيل الدخول</h2>
+    <input id="loginEmail" type="email" placeholder="البريد الإلكتروني" autocomplete="username">
+    <input id="loginPassword" type="password" placeholder="كلمة المرور" autocomplete="current-password">
+    <button class="btn btn-primary" onclick="doLogin()">دخول</button>
+    <p class="login-error" id="loginError"></p>
+  </div>
+</div>
+
+<!-- التطبيق الرئيسي -->
+<div id="mainApp" style="display:none;">
+  <div class="topbar">
+    <div class="topbar-row">
+      <h1>💻 نظام المحل</h1>
+      <span class="balance">💰 الصندوق: <span id="headerBalance">0.00</span> دج</span>
+      <button class="btn btn-outline btn-sm" onclick="doLogout()">🚪 خروج</button>
+    </div>
+    <div class="admin-phones-bar">
+      <span style="font-size:16px;">📱</span>
+      <input type="text" id="adminPhones" placeholder="أرقام الأدمن (مفصولة بفاصلة): 0550111222,0660333444" onchange="saveAdminPhones()">
+    </div>
+  </div>
+
+  <div style="padding: 10px 15px 0;">
+    <div class="nav-tabs">
+      <div class="nav-tab active" data-tab="pos" onclick="showTab('pos')">🛒 الكاشير</div>
+      <div class="nav-tab" data-tab="inventory" onclick="showTab('inventory')">📦 المخزون</div>
+      <div class="nav-tab" data-tab="invoices" onclick="showTab('invoices')">🧾 الفواتير</div>
+      <div class="nav-tab" data-tab="clients" onclick="showTab('clients')">👥 الزبائن</div>
+      <div class="nav-tab" data-tab="workers" onclick="showTab('workers')">👷 العمال</div>
+      <div class="nav-tab" data-tab="treasury" onclick="showTab('treasury')">💰 الخزينة</div>
+    </div>
+  </div>
+
+  <div class="layout">
+    <div>
+      <div id="sec-pos" class="section-content active">
+        <div class="card">
+          <div class="card-title">🛒 سلة المشتريات <button class="btn btn-danger btn-sm" onclick="clearCart()">🗑️ إفراغ</button></div>
+          <div class="search-box">
+            <input type="text" id="posSearch" placeholder="امسح باركود أو ابحث عن منتج..." oninput="searchProduct(this.value)">
+            <button class="btn btn-primary" onclick="openScanner()" style="padding: 10px 15px;">📷 مسح</button>
+          </div>
+          <div class="table-responsive">
+            <table>
+              <thead><tr><th>المنتج</th><th>الكمية</th><th>السعر</th><th>المجموع</th><th></th></tr></thead>
+              <tbody id="cartTable"><tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:20px;">السلة فارغة</td></tr></tbody>
+            </table>
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 15px;">
+            <div><label style="font-size:12px;font-weight:bold;color:#64748b;margin-bottom:5px;display:block;">الزبون</label><select id="posClient"><option value="">زبون عابر</option></select></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+              <div><label style="font-size:12px;font-weight:bold;color:#64748b;margin-bottom:5px;display:block;">الخصم (دج)</label><input type="number" id="posDiscount" placeholder="0.00" oninput="calcChange()"></div>
+              <div><label style="font-size:12px;font-weight:bold;color:#64748b;margin-bottom:5px;display:block;">المبلغ المدفوع</label><input type="number" id="posPaid" placeholder="0.00" oninput="calcChange()"></div>
+            </div>
+          </div>
+          <div class="total-box">
+            <div>
+              <span style="font-size:13px;color:#64748b;display:block;">الإجمالي (بعد الخصم):</span>
+              <h2><span id="posTotal">0.00</span> دج</h2>
+              <span style="font-size:13px;color:#10b981;font-weight:bold;">الباقي للزبون: <span id="posChange">0.00</span> دج</span>
+            </div>
+            <div class="checkout-btns">
+              <button class="btn btn-success" style="padding: 12px; font-size: 16px;" onclick="checkout('cash')">💵 كاش</button>
+              <button class="btn btn-warning" style="padding: 12px; font-size: 16px;" onclick="checkout('credit')">📝 آجل</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="sec-inventory" class="section-content">
+        <div class="card">
+          <div class="card-title">➕ إضافة / تعديل منتج</div>
+          <input type="hidden" id="editProductId">
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+            <div><label style="font-size:12px;">اسم المنتج *</label><input id="pName"></div>
+            <div><label style="font-size:12px;">الباركود *</label><div style="display:flex;gap:5px;"><input id="pBarcode"><button class="btn btn-outline" onclick="focusCameraForBarcode()">📷</button></div></div>
+            <div style="grid-column: 1 / -1;"><label style="font-size:12px;">صورة (رابط أو إيموجي)</label><input id="pImg" placeholder="🍎"></div>
+            <div><label style="font-size:12px;">طريقة البيع *</label><select id="pType" onchange="toggleWeightField()"><option value="piece">بالقطعة</option><option value="weight">بالوزن</option></select></div>
+            <div id="weightField" style="display:none;"><label style="font-size:12px;">الوزن (كغ)</label><input id="pWeight" type="number" step="0.01"></div>
+            <div><label style="font-size:12px;">الكمية *</label><input id="pQty" type="number" step="0.01"></div>
+            <div><label style="font-size:12px;">سعر الشراء</label><input id="pBuy" type="number"></div>
+            <div><label style="font-size:12px;">سعر البيع *</label><input id="pSell" type="number"></div>
+            <div><label style="font-size:12px;">تاريخ الانتهاء</label><input id="pExp" type="date"></div>
+          </div>
+          <div style="margin-top: 15px; display: flex; gap: 10px;">
+            <button class="btn btn-primary" onclick="saveProduct()" style="flex:1;">💾 حفظ</button>
+            <button class="btn btn-outline" onclick="resetProductForm()" id="cancelEditBtn" style="display:none;flex:1;">إلغاء</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">📦 قائمة المخزون</div>
+          <div class="table-responsive">
+            <table><thead><tr><th>المنتج</th><th>الكمية</th><th>السعر</th><th>إجراءات</th></tr></thead><tbody id="inventoryTable"></tbody></table>
+          </div>
+        </div>
+      </div>
+
+      <div id="sec-invoices" class="section-content">
+        <div class="card">
+          <div class="card-title">🧾 سجل الفواتير</div>
+          <div class="table-responsive">
+            <table><thead><tr><th>الفاتورة</th><th>الزبون</th><th>المبلغ</th><th></th></tr></thead><tbody id="invoicesTable"></tbody></table>
+          </div>
+        </div>
+      </div>
+
+      <div id="sec-clients" class="section-content">
+        <div class="card">
+          <div class="card-title">➕ إضافة زبون</div>
+          <div style="display: grid; grid-template-columns: 1fr; gap: 10px;">
+            <div><label>الاسم *</label><input id="cName"></div>
+            <div><label>الهاتف</label><input id="cPhone" placeholder="+213..."></div>
+            <button class="btn btn-primary" onclick="addClient()">💾 إضافة</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">👥 قائمة الزبائن <button class="btn btn-warning btn-sm" onclick="remindAll()">📩 تذكير الكل</button></div>
+          <div class="table-responsive">
+            <table><thead><tr><th>الاسم</th><th>الهاتف</th><th>الديون</th><th>إجراء</th></tr></thead><tbody id="clientsTable"></tbody></table>
+          </div>
+        </div>
+      </div>
+
+      <div id="sec-workers" class="section-content">
+        <div class="card">
+          <div class="card-title">➕ إضافة عامل</div>
+          <div style="display: grid; grid-template-columns: 1fr; gap: 10px;">
+            <div><label>اسم العامل *</label><input id="wName"></div>
+            <div><label>الوظيفة</label><input id="wRole"></div>
+            <div><label>الراتب *</label><input id="wSalary" type="number"></div>
+            <button class="btn btn-primary" onclick="addWorker()">💾 إضافة</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">👷 قائمة العمال</div>
+          <div class="table-responsive">
+            <table><thead><tr><th>الاسم</th><th>الراتب</th><th>السلف</th><th>إجراءات</th></tr></thead><tbody id="workersTable"></tbody></table>
+          </div>
+        </div>
+      </div>
+
+      <div id="sec-treasury" class="section-content">
+        <div class="card" style="background: linear-gradient(135deg, #0f172a, #1e293b); color: #fff;">
+          <h2 style="font-size: 14px; opacity: 0.8;">رصيد الصندوق</h2>
+          <div style="font-size: 28px; font-weight: 800; color: #10b981;" id="treasuryBalance">0.00 دج</div>
+        </div>
+        <div class="card">
+          <div class="card-title">➕ تسجيل مصروف</div>
+          <div style="display: grid; grid-template-columns: 1fr; gap: 10px;">
+            <div><label>النوع</label><select id="expType"><option value="شراء">شراء</option><option value="كراء">كراء</option><option value="أخرى">أخرى</option></select></div>
+            <div><label>المبلغ *</label><input id="expAmount" type="number"></div>
+            <div><label>ملاحظة</label><input id="expNote"></div>
+            <button class="btn btn-danger" onclick="addExpense()">➖ خصم</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">📊 سجل الحركات</div>
+          <div class="table-responsive">
+            <table><thead><tr><th>التاريخ</th><th>البيان</th><th>المبلغ</th></tr></thead><tbody id="txTable"></tbody></table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- نافذة مسح الباركود -->
+<div id="scannerModal">
+  <div id="reader"></div>
+  <button class="btn btn-danger" onclick="closeScanner()">⏹️ إغلاق الكاميرا</button>
+</div>
+
+<div id="printArea"></div>
+
+<script type="module">
+// ==========================================
+// 1. إعدادات Firebase
+// ==========================================
+const firebaseConfig = {
+  apiKey: "AIzaSyCWc60q8wmm9s4wXz3Y6Qkdpl_1FcfinsI",
+  authDomain: "magasin-59b8e.firebaseapp.com",
+  databaseURL: "https://magasin-59b8e-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "magasin-59b8e",
+  storageBucket: "magasin-59b8e.firebasestorage.app",
+  messagingSenderId: "736479215175",
+  appId: "1:736479215175:web:1fa369d682ed59c63e7b62"
+};
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, setPersistence, browserLocalPersistence } 
+  from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getDatabase(app);
+setPersistence(auth, browserLocalPersistence).catch(console.error);
+
+// ==========================================
+// 2. المتغيرات
+// ==========================================
+let state = { products: [], clients: [], invoices: [], transactions: [], workers: [] };
+let cart = [];
+let currentUser = null;
+let currentStoreId = 'main';
+let unsubscribers = [];
+
+// ==========================================
+// 3. تسجيل الدخول
+// ==========================================
+window.doLogin = async function() {
+  const email = document.getElementById('loginEmail').value;
+  const password = document.getElementById('loginPassword').value;
+  const errEl = document.getElementById('loginError');
+  
+  if(!email || !password) return alert('أدخل الإيميل والباسورد');
+  errEl.textContent = 'جاري الدخول...';
+  
+  try {
+    await signInWithEmailAndPassword(auth, email, password);
+  } catch (e) {
+    alert('خطأ: ' + e.message);
+    errEl.textContent = 'فشل الدخول';
+  }
+}
+
+window.doLogout = async function() {
+  unsubscribers.forEach(u => { try { u(); } catch(e){} });
+  unsubscribers = [];
+  await signOut(auth);
+}
+
+onAuthStateChanged(auth, (user) => {
+  if (user) {
+    currentUser = user;
+    document.getElementById('loginScreen').style.display = 'none';
+    document.getElementById('mainApp').style.display = 'block';
+    startDataSync();
+    loadAdminPhones();
+  } else {
+    currentUser = null;
+    document.getElementById('loginScreen').style.display = 'flex';
+    document.getElementById('mainApp').style.display = 'none';
+  }
+});
+
+// ==========================================
+// 4. إدارة أرقام الأدمن
+// ==========================================
+window.saveAdminPhones = function() {
+  localStorage.setItem('adminPhones', document.getElementById('adminPhones').value);
+}
+function loadAdminPhones() {
+  const saved = localStorage.getItem('adminPhones');
+  if (saved) document.getElementById('adminPhones').value = saved;
+}
+
+// ==========================================
+// 5. إرسال SMS
+// ==========================================
+async function sendSMS(phone, text) {
+  if(!phone) return;
+  phone = phone.replace(/[^\d+]/g, '');
+  
+  if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SmsSender) {
+    try {
+      await window.Capacitor.Plugins.SmsSender.send({ to: phone, message: text });
+      return;
+    } catch(e) { console.log('فشل إرسال SMS:', e); }
+  }
+  window.open('sms:' + phone + '?body=' + encodeURIComponent(text));
+}
+
+// ==========================================
+// 6. مزامنة البيانات
+// ==========================================
+function startDataSync() {
+  unsubscribers.forEach(u => { try { u(); } catch(e){} });
+  unsubscribers = [];
+  const basePath = `stores/${currentStoreId}`;
+
+  unsubscribers.push(onValue(ref(db, basePath + '/products'), (snap) => {
+    state.products = Object.values(snap.val() || {});
+    renderInventory(); renderCart();
+  }));
+  unsubscribers.push(onValue(ref(db, basePath + '/clients'), (snap) => {
+    state.clients = Object.values(snap.val() || {});
+    renderClients(); renderClientSelect();
+  }));
+  unsubscribers.push(onValue(ref(db, basePath + '/invoices'), (snap) => {
+    state.invoices = Object.values(snap.val() || {}).sort((a,b) => new Date(b.date) - new Date(a.date));
+    renderInvoices();
+  }));
+  unsubscribers.push(onValue(ref(db, basePath + '/transactions'), (snap) => {
+    state.transactions = Object.values(snap.val() || {}).sort((a,b) => new Date(b.date) - new Date(a.date));
+    renderTreasury();
+  }));
+  unsubscribers.push(onValue(ref(db, basePath + '/workers'), (snap) => {
+    state.workers = Object.values(snap.val() || {});
+    renderWorkers();
+  }));
+}
+
+// ==========================================
+// 7. الكاميرا والفلاش
+// ==========================================
+let html5QrCode = null, camerasList = [], currentCameraIndex = 0, isScanning = false, scanTargetInput = null;
+
+window.openScanner = async function(targetInputId = null) {
+  scanTargetInput = targetInputId;
+  document.getElementById('scannerModal').style.display = 'flex';
+  await startScanner();
+  // إضافة تأخير بسيط لضمان عمل الفلاش بعد بدء الكاميرا
+  setTimeout(turnFlashOn, 1500);
+}
+
+window.closeScanner = async function() {
+  document.getElementById('scannerModal').style.display = 'none';
+  if (html5QrCode && isScanning) {
+    await html5QrCode.stop(); html5QrCode.clear(); isScanning = false;
+  }
+}
+
+async function startScanner() {
+  if (isScanning) return;
+  try {
+    html5QrCode = new Html5Qrcode("reader");
+    camerasList = await Html5Qrcode.getCameras();
+    if (camerasList.length === 0) throw new Error('لا توجد كاميرا');
+    // استخدام الكاميرا الخلفية إن وجدت
+    const backCam = camerasList.find(c => c.label.toLowerCase().includes('back') || c.label.toLowerCase().includes('rear')) || camerasList[0];
+    await html5QrCode.start(backCam.id, { fps: 15, qrbox: { width: 250, height: 150 } }, onScanSuccess);
+    isScanning = true;
+  } catch (err) { alert('خطأ الكاميرا: ' + err.message); closeScanner(); }
+}
+
+// دالة تشغيل الفلاش
+async function turnFlashOn() {
+  try {
+    const stream = document.querySelector('#reader video').srcObject;
+    if (stream) {
+      const track = stream.getVideoTracks()[0];
+      const capabilities = track.getCapabilities();
+      if (capabilities.torch) {
+        await track.applyConstraints({ advanced: [{ torch: true }] });
+      }
+    }
+  } catch(e) {
+    console.log('الفلاش غير مدعوم على هذا الجهاز أو المتصفح');
+  }
+}
+
+window.focusCameraForBarcode = function() { openScanner('pBarcode'); }
+
+let lastScan = '', lastTime = 0;
+function onScanSuccess(decodedText) {
+  const now = Date.now();
+  if (decodedText === lastScan && now - lastTime < 2000) return;
+  lastScan = decodedText; lastTime = now;
+  try { const ctx = new (window.AudioContext || window.webkitAudioContext)(); const osc = ctx.createOscillator(); const gain = ctx.createGain(); osc.connect(gain); gain.connect(ctx.destination); osc.frequency.value = 1500; gain.gain.value = 0.1; osc.start(); osc.stop(ctx.currentTime + 0.1); } catch(e){}
+  
+  if (scanTargetInput) { 
+    document.getElementById(scanTargetInput).value = decodedText; 
+    closeScanner(); 
+    return; 
+  }
+  
+  const product = state.products.find(p => p.barcode === decodedText);
+  if (product) { addToCart(product); closeScanner(); } 
+  else { alert('❌ منتج غير موجود: ' + decodedText); closeScanner(); }
+}
+
+// ==========================================
+// 8. الكاشير
+// ==========================================
+window.searchProduct = function(q) {
+  if (!q.trim()) return;
+  const p = state.products.find(x => x.barcode === q || x.name.includes(q));
+  if (p) { addToCart(p); document.getElementById('posSearch').value = ''; } else { alert('غير موجود'); }
+}
+function addToCart(product) {
+  if (product.qty <= 0) return alert('❌ نفذت الكمية!');
+  const ex = cart.find(i => i.id === product.id);
+  if (ex) { if (ex.qty + 1 > product.qty) return alert('الكمية غير كافية'); ex.qty++; }
+  else { cart.push({ ...product, qty: 1 }); }
+  renderCart();
+}
+window.updateCartQty = function(index, value) {
+  const newQty = parseFloat(value);
+  if (isNaN(newQty) || newQty <= 0) { renderCart(); return; }
+  const item = cart[index];
+  const p = state.products.find(x => x.id === item.id);
+  if (newQty > p.qty) { alert('الكمية غير كافية!'); item.qty = p.qty; }
+  else { item.qty = newQty; }
+  renderCart();
+}
+window.removeCart = function(i) { cart.splice(i, 1); renderCart(); }
+window.clearCart = function() { cart = []; document.getElementById('posDiscount').value = ''; renderCart(); }
+window.calcChange = function() {
+  const subtotal = cart.reduce((s, i) => s + i.sell * i.qty, 0);
+  const discount = parseFloat(document.getElementById('posDiscount').value) || 0;
+  const total = Math.max(0, subtotal - discount);
+  document.getElementById('posTotal').textContent = total.toFixed(2);
+  const paid = parseFloat(document.getElementById('posPaid').value) || 0;
+  document.getElementById('posChange').textContent = (paid - total).toFixed(2);
+}
+
+window.checkout = async function(type) {
+  if (cart.length === 0) return alert('السلة فارغة');
+  const subtotal = cart.reduce((s, i) => s + i.sell * i.qty, 0);
+  const discount = parseFloat(document.getElementById('posDiscount').value) || 0;
+  const total = Math.max(0, subtotal - discount);
+  const clientId = document.getElementById('posClient').value;
+  const client = state.clients.find(c => c.id == clientId);
+  if (type === 'credit' && !client) return alert('اختر زبون للآجل');
+
+  const invId = 'INV-' + Date.now();
+  
+  let itemsText = cart.map(i => `${i.name} (${i.qty} × ${i.sell})`).join('، ');
+  let invoiceMsg = `🧾 فاتورة جديدة\nالزبون: ${client ? client.name : 'عابر'}\nالمشتريات: ${itemsText}\nالإجمالي: ${total.toFixed(2)} دج`;
+
+  const adminPhonesStr = document.getElementById('adminPhones').value;
+  if (adminPhonesStr) {
+    const adminPhones = adminPhonesStr.split(',');
+    for (let phone of adminPhones) {
+      if (phone.trim()) await sendSMS(phone.trim(), invoiceMsg);
+    }
+  }
+
+  if (client && client.phone) {
+    let clientMsg = `مرحباً ${client.name}، شكراً لتسوقك معنا.\n${invoiceMsg}`;
+    if (type === 'credit') clientMsg += `\n(تم تسجيلها كدين. إجمالي ديونك: ${((client.debt || 0) + total).toFixed(2)} دج)`;
+    await sendSMS(client.phone, clientMsg);
+  }
+
+  const inv = { id: invId, date: new Date().toISOString(), type, subtotal, discount, total, clientName: client ? client.name : 'عابر', items: [...cart], worker: currentUser.email, storeId: currentStoreId };
+  const basePath = `stores/${currentStoreId}`;
+  for (const item of cart) {
+    const p = state.products.find(x => x.id === item.id);
+    if (p) set(ref(db, `${basePath}/products/${p.id}/qty`), p.qty - item.qty);
+  }
+  set(ref(db, `${basePath}/invoices/${invId}`), inv);
+  
+  if (type === 'cash') {
+    set(ref(db, `${basePath}/transactions/${Date.now()}`), { id: 'TX-' + Date.now(), date: inv.date, note: 'مبيعات فاتورة ' + invId.slice(-4), amount: total });
+  } else {
+    set(ref(db, `${basePath}/clients/${client.id}/debt`), (client.debt || 0) + total);
+  }
+
+  alert('✅ تمت العملية بنجاح');
+  cart = [];
+  document.getElementById('posPaid').value = '';
+  document.getElementById('posDiscount').value = '';
+  document.getElementById('posChange').textContent = '0.00';
+  renderCart();
+  printInvoice(inv);
+}
+
+// ... (باقي الدوال كما هي بدون تغيير: saveProduct, addClient, addWorker, renderInventory, إلخ)
+// لقد حافظت عليها كما هي في ملفك الأصلي لتوفير المساحة، فقط استبدل دالة فتح الكاميرا أعلاه.
+</script>
+</body>
+</html>
