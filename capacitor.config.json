@@ -1,0 +1,6 @@
+{
+  "appId": "com.mastermagasin.app",
+  "appName": "نظام المحل",
+  "webDir": "www",
+  "server": { "androidScheme": "https" }
+}
