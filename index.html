@@ -162,7 +162,13 @@
 
       <div id="sec-clients" class="section-content">
         <div class="card"><div class="card-title">➕ إضافة زبون</div><div style="display: grid; grid-template-columns: 1fr 1fr auto; gap: 15px; align-items: end;"><div><label>الاسم *</label><input id="cName"></div><div><label>الهاتف</label><input id="cPhone"></div><button class="btn btn-primary" onclick="addClient()">💾 إضافة</button></div></div>
-        <div class="card"><div class="card-title">👥 قائمة الزبائن</div><table><thead><tr><th>الاسم</th><th>الهاتف</th><th>الديون</th><th>إجراء</th></tr></thead><tbody id="clientsTable"></tbody></table></div>
+        <div class="card"><div class="card-title">📩 إعدادات الرسائل (SMS)</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:15px;align-items:end;">
+            <label style="display:flex;gap:8px;align-items:center;font-weight:700;font-size:14px;"><input type="checkbox" id="smsCredit" style="width:auto" onchange="saveSmsCfg()"> رسالة عند البيع الآجل</label>
+            <label style="display:flex;gap:8px;align-items:center;font-weight:700;font-size:14px;"><input type="checkbox" id="smsPay" style="width:auto" onchange="saveSmsCfg()"> رسالة عند تسديد دين</label>
+            <div><label style="font-size:12px;">اسم المحل (يُضاف في آخر الرسالة)</label><input id="smsShop" oninput="saveSmsCfg()"></div>
+          </div></div>
+        <div class="card"><div class="card-title">👥 قائمة الزبائن <button class="btn btn-warning btn-sm" onclick="remindAll()">📩 تذكير كل المدينين</button></div><table><thead><tr><th>الاسم</th><th>الهاتف</th><th>الديون</th><th>إجراء</th></tr></thead><tbody id="clientsTable"></tbody></table></div>
       </div>
 
       <div id="sec-workers" class="section-content">
@@ -391,6 +397,77 @@ window.calcChange = function() {
   document.getElementById('posChange').textContent = (paid - total).toFixed(2);
 }
 
+// ==========================================
+// SMS - إرسال الرسائل مباشرة من الهاتف (بدون TextBee)
+// ==========================================
+function smsCfg() { try { return JSON.parse(localStorage.getItem('smsCfg') || '{}'); } catch (e) { return {}; } }
+function smsOn(key) { return smsCfg()[key] !== false; }
+function smsSig() { const s = (smsCfg().shop || '').trim(); return s ? '\n' + s : ''; }
+window.saveSmsCfg = function () {
+  try {
+    localStorage.setItem('smsCfg', JSON.stringify({
+      credit: document.getElementById('smsCredit').checked,
+      pay: document.getElementById('smsPay').checked,
+      shop: document.getElementById('smsShop').value.trim()
+    }));
+  } catch (e) {}
+};
+function loadSmsCfg() {
+  const c = smsCfg();
+  const a = document.getElementById('smsCredit'), b = document.getElementById('smsPay'), d = document.getElementById('smsShop');
+  if (a) a.checked = c.credit !== false;
+  if (b) b.checked = c.pay !== false;
+  if (d) d.value = c.shop || '';
+}
+function smsNote(msg, ok) {
+  const el = document.createElement('div');
+  el.textContent = msg;
+  el.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:999999;padding:12px 20px;border-radius:30px;font-weight:700;color:#fff;box-shadow:0 10px 25px rgba(0,0,0,.2);background:' + (ok ? '#10b981' : '#ef4444');
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+}
+async function sendSMS(phone, text) {
+  phone = String(phone || '').replace(/[^\d+]/g, '');
+  if (!phone) { smsNote('لا يوجد رقم هاتف لهذا الزبون', false); return false; }
+  const P = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SmsSender;
+  if (P) {
+    try {
+      await P.send({ to: phone, message: text });
+      smsNote('📩 أُرسلت الرسالة إلى ' + phone, true);
+      return true;
+    } catch (e) {
+      smsNote('تعذر إرسال الرسالة: ' + ((e && e.message) || e), false);
+      return false;
+    }
+  }
+  // خارج التطبيق (في المتصفح): يفتح تطبيق الرسائل
+  window.open('sms:' + phone + '?body=' + encodeURIComponent(text));
+  return false;
+}
+window.remindClient = async function (id) {
+  const c = state.clients.find(x => x.id === id);
+  if (!c) return;
+  if (!(c.debt > 0)) return alert('لا توجد ديون على هذا الزبون');
+  await sendSMS(c.phone, `مرحبا ${c.name}، نذكّرك بأن عليك دينًا قدره ${c.debt.toFixed(2)} دج. شكرًا لتعاملك معنا.${smsSig()}`);
+};
+window.remindAll = async function () {
+  const list = state.clients.filter(c => c.debt > 0 && c.phone);
+  if (list.length === 0) return alert('لا يوجد زبائن مدينون لديهم رقم هاتف');
+  if (!confirm('سيتم إرسال ' + list.length + ' رسالة تذكير. متابعة؟')) return;
+  for (const c of list) {
+    await window.remindClient(c.id);
+    await new Promise(r => setTimeout(r, 1500));
+  }
+};
+window.customSMS = async function (id) {
+  const c = state.clients.find(x => x.id === id);
+  if (!c) return;
+  const t = prompt('نص الرسالة إلى ' + c.name + ':');
+  if (!t) return;
+  await sendSMS(c.phone, t + smsSig());
+};
+loadSmsCfg();
+
 window.checkout = async function(type) {
   if (cart.length === 0) return alert('السلة فارغة');
   const subtotal = cart.reduce((s, i) => s + i.sell * i.qty, 0);
@@ -421,6 +498,9 @@ window.checkout = async function(type) {
     set(ref(db, `${basePath}/transactions/${txId}`), { id: txId, date: inv.date, note: 'مبيعات فاتورة ' + invId.slice(-4), amount: total });
   } else {
     set(ref(db, `${basePath}/clients/${client.id}/debt`), (client.debt || 0) + total);
+  }
+  if (type === 'credit' && smsOn('credit')) {
+    sendSMS(client.phone, `مرحبا ${client.name}، تم تسجيل فاتورة آجلة بمبلغ ${total.toFixed(2)} دج. إجمالي ديونك: ${((client.debt || 0) + total).toFixed(2)} دج.${smsSig()}`);
   }
 
   alert('✅ تمت العملية بنجاح');
@@ -507,6 +587,7 @@ window.payDebt = async function(id) {
   await set(ref(db, `stores/${currentStoreId}/clients/${id}/debt`), c.debt - amt);
   const txId = 'TX-' + Date.now();
   await set(ref(db, `stores/${currentStoreId}/transactions/${txId}`), { id: txId, date: new Date().toISOString(), note: 'تحصيل دين ' + c.name, amount: amt });
+  if (smsOn('pay')) sendSMS(c.phone, `مرحبا ${c.name}، تم استلام ${amt.toFixed(2)} دج. المتبقي عليك: ${Math.max(0, c.debt - amt).toFixed(2)} دج. شكرًا لك.${smsSig()}`);
   alert('تم التحصيل');
 }
 window.addExpense = async function() {
@@ -591,7 +672,7 @@ function renderClients() {
   tbody.innerHTML = state.clients.map(c => `
     <tr><td><strong>${c.name}</strong></td><td>${c.phone || '-'}</td>
     <td style="color:${c.debt > 0 ? '#ef4444' : '#10b981'}">${(c.debt || 0).toFixed(2)} دج</td>
-    <td>${c.debt > 0 ? `<button class="btn btn-success btn-sm" onclick="payDebt(${c.id})">تسديد</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" style="text-align:center">لا يوجد زبائن</td></tr>';
+    <td style="display:flex;gap:6px;flex-wrap:wrap">${c.debt > 0 ? `<button class="btn btn-success btn-sm" onclick="payDebt(${c.id})">تسديد</button>` : ''}${c.debt > 0 && c.phone ? `<button class="btn btn-warning btn-sm" onclick="remindClient(${c.id})">📩 تذكير</button>` : ''}${c.phone ? `<button class="btn btn-outline btn-sm" onclick="customSMS(${c.id})">✉️</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" style="text-align:center">لا يوجد زبائن</td></tr>';
 }
 function renderWorkers() {
   const tbody = document.getElementById('workersTable');
