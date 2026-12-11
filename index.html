@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>نظام المحل المتكامل</title>
+<title>نظام المحل المتكامل - V14</title>
 <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
 <style>
@@ -62,6 +62,9 @@
   .login-card .btn { width: 100%; padding: 12px; font-size: 16px; }
   .login-error { color: #ef4444; font-size: 13px; text-align: center; margin-top: 10px; min-height: 18px; }
   
+  #restockModal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.8); z-index: 9999; align-items: center; justify-content: center; padding: 20px; }
+  .modal-card { background: #fff; padding: 20px; border-radius: 12px; width: 100%; max-width: 400px; }
+
   #printArea { display: none; }
   @media print {
     body * { visibility: hidden; }
@@ -136,8 +139,8 @@
               <span style="font-size:13px;color:#10b981;font-weight:bold;">الباقي للزبون: <span id="posChange">0.00</span> دج</span>
             </div>
             <div class="checkout-btns">
-              <button class="btn btn-success" style="padding: 12px; font-size: 16px;" onclick="checkout('cash')">💵 كاش</button>
-              <button class="btn btn-warning" style="padding: 12px; font-size: 16px;" onclick="checkout('credit')">📝 آجل</button>
+              <button class="btn btn-success" style="padding: 12px; font-size: 16px;" onclick="checkout('cash')">💵 دفع</button>
+              <button class="btn btn-warning" style="padding: 12px; font-size: 16px;" onclick="checkout('credit')">📝 آجل كامل</button>
             </div>
           </div>
         </div>
@@ -154,7 +157,7 @@
             <div><label style="font-size:12px;">طريقة البيع *</label><select id="pType" onchange="toggleWeightField()"><option value="piece">بالقطعة</option><option value="weight">بالوزن</option></select></div>
             <div id="weightField" style="display:none;"><label style="font-size:12px;">الوزن (كغ)</label><input id="pWeight" type="number" step="0.01"></div>
             <div><label style="font-size:12px;">الكمية *</label><input id="pQty" type="number" step="0.01"></div>
-            <div><label style="font-size:12px;">سعر الشراء</label><input id="pBuy" type="number"></div>
+            <div><label style="font-size:12px;">سعر الشراء (للمورد)</label><input id="pBuy" type="number"></div>
             <div><label style="font-size:12px;">سعر البيع *</label><input id="pSell" type="number"></div>
             <div><label style="font-size:12px;">تاريخ الانتهاء</label><input id="pExp" type="date"></div>
           </div>
@@ -240,12 +243,31 @@
   </div>
 </div>
 
-<!-- نافذة مسح الباركود -->
 <div id="scannerModal">
   <div id="reader"></div>
   <div style="display:flex;gap:10px;">
     <button class="btn btn-warning" onclick="toggleFlashBtn()">💡 إضاءة</button>
     <button class="btn btn-danger" onclick="closeScanner()">⏹️ إغلاق</button>
+  </div>
+</div>
+
+<div id="restockModal">
+  <div class="modal-card">
+    <h3 style="margin-bottom:15px;">📦 إعادة تعبئة: <span id="restockName"></span></h3>
+    <input type="hidden" id="restockId">
+    <div style="margin-bottom:10px;"><label>الكمية المضافة:</label><input type="number" id="restockQty" min="1"></div>
+    <div style="margin-bottom:10px;"><label>سعر الشراء للوحدة:</label><input type="number" id="restockPrice"></div>
+    <div style="margin-bottom:15px;">
+      <label>طريقة الدفع للمورد:</label>
+      <select id="restockPayment">
+        <option value="cash">دفع نقدي (خصم من الصندوق)</option>
+        <option value="debt">دين (لن يخصم من الصندوق)</option>
+      </select>
+    </div>
+    <div style="display:flex; gap:10px;">
+      <button class="btn btn-success" style="flex:1;" onclick="confirmRestock()">💾 تأكيد</button>
+      <button class="btn btn-outline" style="flex:1;" onclick="document.getElementById('restockModal').style.display='none'">إلغاء</button>
+    </div>
   </div>
 </div>
 
@@ -279,6 +301,7 @@ let currentStoreId = 'main';
 let unsubscribers = [];
 let flashTrack = null;
 let isFlashOn = false;
+const LOW_STOCK_THRESHOLD = 50;
 
 window.doLogin = async function() {
   const email = document.getElementById('loginEmail').value;
@@ -321,6 +344,14 @@ async function sendSMS(phone, text) {
   window.open('sms:' + phone + '?body=' + encodeURIComponent(text));
 }
 
+async function notifyAdmins(message) {
+  const adminPhonesStr = document.getElementById('adminPhones').value;
+  if (adminPhonesStr) {
+    const adminPhones = adminPhonesStr.split(',');
+    for (let phone of adminPhones) { if (phone.trim()) await sendSMS(phone.trim(), message); }
+  }
+}
+
 function startDataSync() {
   unsubscribers.forEach(u => { try { u(); } catch(e){} });
   unsubscribers = [];
@@ -332,9 +363,6 @@ function startDataSync() {
   unsubscribers.push(onValue(ref(db, basePath + '/workers'), (snap) => { state.workers = Object.values(snap.val() || {}); renderWorkers(); }));
 }
 
-// ==========================================
-// الكاميرا والفلاش
-// ==========================================
 let html5QrCode = null, camerasList = [], currentCameraIndex = 0, isScanning = false, scanTargetInput = null;
 
 window.openScanner = async function(targetInputId = null) {
@@ -345,9 +373,7 @@ window.openScanner = async function(targetInputId = null) {
 
 window.closeScanner = async function() {
   document.getElementById('scannerModal').style.display = 'none';
-  if (html5QrCode && isScanning) {
-    await html5QrCode.stop(); html5QrCode.clear(); isScanning = false;
-  }
+  if (html5QrCode && isScanning) { await html5QrCode.stop(); html5QrCode.clear(); isScanning = false; }
   if (flashTrack) { try { await flashTrack.applyConstraints({ advanced: [{ torch: false }] }); } catch(e){} }
   isFlashOn = false; flashTrack = null;
 }
@@ -359,33 +385,23 @@ async function startScanner() {
     camerasList = await Html5Qrcode.getCameras();
     if (camerasList.length === 0) throw new Error('لا توجد كاميرا');
     const backCam = camerasList.find(c => c.label.toLowerCase().includes('back') || c.label.toLowerCase().includes('rear')) || camerasList[0];
-    
     await html5QrCode.start(backCam.id, { fps: 15, qrbox: { width: 250, height: 150 } }, onScanSuccess);
     isScanning = true;
-
-    // محاولة تشغيل الفلاش تلقائياً بعد بدء الكاميرا
     setTimeout(async () => {
       const stream = document.querySelector('#reader video').srcObject;
       if (stream) {
         flashTrack = stream.getVideoTracks()[0];
         const caps = flashTrack.getCapabilities();
-        if (caps.torch) {
-          await flashTrack.applyConstraints({ advanced: [{ torch: true }] });
-          isFlashOn = true;
-        }
+        if (caps.torch) { await flashTrack.applyConstraints({ advanced: [{ torch: true }] }); isFlashOn = true; }
       }
     }, 1000);
-
   } catch (err) { alert('خطأ الكاميرا: ' + err.message); closeScanner(); }
 }
 
-// زر إضاءة الفلاش اليدوي
 window.toggleFlashBtn = async function() {
   if (!flashTrack) return alert('الكاميرا لم تبدأ بعد');
-  try {
-    isFlashOn = !isFlashOn;
-    await flashTrack.applyConstraints({ advanced: [{ torch: isFlashOn }] });
-  } catch(e) { alert('الفلاش غير مدعوم على هذا المتصفح'); }
+  try { isFlashOn = !isFlashOn; await flashTrack.applyConstraints({ advanced: [{ torch: isFlashOn }] }); } 
+  catch(e) { alert('الفلاش غير مدعوم على هذا المتصفح'); }
 }
 
 window.focusCameraForBarcode = function() { openScanner('pBarcode'); }
@@ -398,7 +414,6 @@ function onScanSuccess(decodedText) {
   try { const ctx = new (window.AudioContext || window.webkitAudioContext)(); const osc = ctx.createOscillator(); const gain = ctx.createGain(); osc.connect(gain); gain.connect(ctx.destination); osc.frequency.value = 1500; gain.gain.value = 0.1; osc.start(); osc.stop(ctx.currentTime + 0.1); } catch(e){}
   
   if (scanTargetInput) { document.getElementById(scanTargetInput).value = decodedText; closeScanner(); return; }
-  
   const product = state.products.find(p => p.barcode === decodedText);
   if (product) { addToCart(product); closeScanner(); } 
   else { alert('❌ منتج غير موجود: ' + decodedText); closeScanner(); }
@@ -441,42 +456,108 @@ window.checkout = async function(type) {
   const subtotal = cart.reduce((s, i) => s + i.sell * i.qty, 0);
   const discount = parseFloat(document.getElementById('posDiscount').value) || 0;
   const total = Math.max(0, subtotal - discount);
+  
   const clientId = document.getElementById('posClient').value;
   const client = state.clients.find(c => c.id == clientId);
-  if (type === 'credit' && !client) return alert('اختر زبون للآجل');
+  
+  // حساب المبلغ المدفوع والدين (الميزة الجديدة)
+  let paidAmount = 0;
+  let debtAmount = 0;
+  
+  if (type === 'credit') {
+    paidAmount = 0;
+    debtAmount = total;
+    if (!client) return alert('يجب اختيار زبون مسجل لتسجيل الدين');
+  } else {
+    paidAmount = parseFloat(document.getElementById('posPaid').value) || 0;
+    if (paidAmount >= total) {
+      paidAmount = total;
+      debtAmount = 0;
+    } else {
+      debtAmount = total - paidAmount;
+      if (!client) return alert('الدفع جزئي يتطلب اختيار زبون مسجل لتسجيل الباقي كدين');
+    }
+  }
 
   const invId = 'INV-' + Date.now();
   let itemsText = cart.map(i => `${i.name} (${i.qty} × ${i.sell})`).join('، ');
+  
   let invoiceMsg = `🧾 فاتورة جديدة\nالزبون: ${client ? client.name : 'عابر'}\nالمشتريات: ${itemsText}\nالإجمالي: ${total.toFixed(2)} دج`;
+  if (debtAmount > 0) invoiceMsg += `\n(دفع: ${paidAmount.toFixed(2)} دج | دين: ${debtAmount.toFixed(2)} دج)`;
 
-  const adminPhonesStr = document.getElementById('adminPhones').value;
-  if (adminPhonesStr) {
-    const adminPhones = adminPhonesStr.split(',');
-    for (let phone of adminPhones) { if (phone.trim()) await sendSMS(phone.trim(), invoiceMsg); }
-  }
+  await notifyAdmins(invoiceMsg);
 
   if (client && client.phone) {
     let clientMsg = `مرحباً ${client.name}، شكراً لتسوقك معنا.\n${invoiceMsg}`;
-    if (type === 'credit') clientMsg += `\n(تم تسجيلها كدين. إجمالي ديونك: ${((client.debt || 0) + total).toFixed(2)} دج)`;
+    if (debtAmount > 0) clientMsg += `\nإجمالي ديونك الحالية: ${((client.debt || 0) + debtAmount).toFixed(2)} دج`;
     await sendSMS(client.phone, clientMsg);
   }
 
-  const inv = { id: invId, date: new Date().toISOString(), type, subtotal, discount, total, clientName: client ? client.name : 'عابر', items: [...cart], worker: currentUser.email, storeId: currentStoreId };
+  const inv = { id: invId, date: new Date().toISOString(), type: type, subtotal, discount, total, paid: paidAmount, debt: debtAmount, clientName: client ? client.name : 'عابر', items: [...cart], worker: currentUser.email, storeId: currentStoreId };
   const basePath = `stores/${currentStoreId}`;
+  
   for (const item of cart) {
     const p = state.products.find(x => x.id === item.id);
-    if (p) set(ref(db, `${basePath}/products/${p.id}/qty`), p.qty - item.qty);
+    if (p) {
+      const newQty = p.qty - item.qty;
+      set(ref(db, `${basePath}/products/${p.id}/qty`), newQty);
+      if (newQty <= LOW_STOCK_THRESHOLD && newQty > 0) {
+         await notifyAdmins(`⚠️ تنبيه: المنتج "${p.name}" أوشك على النفاذ. الكمية المتبقية: ${newQty}`);
+      }
+    }
   }
+  
   set(ref(db, `${basePath}/invoices/${invId}`), inv);
-  if (type === 'cash') {
-    set(ref(db, `${basePath}/transactions/${Date.now()}`), { id: 'TX-' + Date.now(), date: inv.date, note: 'مبيعات فاتورة ' + invId.slice(-4), amount: total });
-  } else {
-    set(ref(db, `${basePath}/clients/${client.id}/debt`), (client.debt || 0) + total);
+  
+  if (paidAmount > 0) {
+    set(ref(db, `${basePath}/transactions/${Date.now()}`), { id: 'TX-' + Date.now(), date: inv.date, note: 'مبيعات فاتورة ' + invId.slice(-4), amount: paidAmount });
+  }
+  
+  if (debtAmount > 0) {
+    set(ref(db, `${basePath}/clients/${client.id}/debt`), (client.debt || 0) + debtAmount);
   }
 
   alert('✅ تمت العملية بنجاح');
   cart = []; document.getElementById('posPaid').value = ''; document.getElementById('posDiscount').value = ''; document.getElementById('posChange').textContent = '0.00';
   renderCart(); printInvoice(inv);
+}
+
+window.openRestockModal = function(id) {
+  const p = state.products.find(x => x.id === id);
+  if (!p) return;
+  document.getElementById('restockId').value = p.id;
+  document.getElementById('restockName').textContent = p.name;
+  document.getElementById('restockQty').value = '';
+  document.getElementById('restockPrice').value = p.buy || '';
+  document.getElementById('restockPayment').value = 'cash';
+  document.getElementById('restockModal').style.display = 'flex';
+}
+
+window.confirmRestock = async function() {
+  const id = parseInt(document.getElementById('restockId').value);
+  const qty = parseFloat(document.getElementById('restockQty').value);
+  const price = parseFloat(document.getElementById('restockPrice').value);
+  const payment = document.getElementById('restockPayment').value;
+  const p = state.products.find(x => x.id === id);
+  
+  if (!qty || qty <= 0) return alert('أدخل كمية صحيحة');
+  if (!price || price <= 0) return alert('أدخل سعر شراء صحيح');
+  
+  const totalCost = qty * price;
+  const newQty = p.qty + qty;
+  
+  await set(ref(db, `stores/${currentStoreId}/products/${p.id}/qty`), newQty);
+  
+  if (payment === 'cash') {
+    const txId = 'TX-' + Date.now();
+    await set(ref(db, `stores/${currentStoreId}/transactions/${txId}`), { id: txId, date: new Date().toISOString(), note: `إعادة تعبئة: ${p.name} (${qty} وحدة)`, amount: -totalCost });
+  }
+  
+  const msg = `📦 إعادة تعبئة: ${p.name}\nالكمية: ${qty}\nالتكلفة: ${totalCost.toFixed(2)} دج\nطريقة الدفع: ${payment === 'cash' ? 'نقدي (خصم من الصندوق)' : 'دين على المحل'}\nالكمية الجديدة: ${newQty}`;
+  await notifyAdmins(msg);
+  
+  document.getElementById('restockModal').style.display = 'none';
+  alert('✅ تمت إعادة التعبئة بنجاح');
 }
 
 window.showTab = function(tabId) {
@@ -494,6 +575,7 @@ window.saveProduct = async function() {
   const p = { id: id ? parseInt(id) : Date.now(), name: document.getElementById('pName').value, barcode, img: document.getElementById('pImg').value || '📦', type: document.getElementById('pType').value, weight: parseFloat(document.getElementById('pWeight').value) || 0, qty: parseFloat(document.getElementById('pQty').value) || 0, buy: parseFloat(document.getElementById('pBuy').value) || 0, sell: parseFloat(document.getElementById('pSell').value) || 0, exp: document.getElementById('pExp').value };
   if (!p.name || p.sell <= 0 || !p.barcode) return alert('املأ الحقول الأساسية');
   await set(ref(db, `stores/${currentStoreId}/products/${p.id}`), p);
+  await notifyAdmins(`🆕 تم إضافة/تعديل منتج: ${p.name} (الكمية: ${p.qty})`);
   alert('تم الحفظ'); resetProductForm();
 }
 window.editProduct = function(id) {
@@ -510,6 +592,7 @@ window.deleteProduct = async function(id) { if (!confirm('حذف المنتج؟'
 window.addClient = async function() {
   const name = document.getElementById('cName').value; if (!name) return alert('أدخل اسم الزبون');
   const id = Date.now(); await set(ref(db, `stores/${currentStoreId}/clients/${id}`), { id, name, phone: document.getElementById('cPhone').value, debt: 0 });
+  await notifyAdmins(`👤 تم إضافة زبون جديد: ${name}`);
   document.getElementById('cName').value = ''; document.getElementById('cPhone').value = ''; alert('تمت الإضافة');
 }
 window.payDebt = async function(id) {
@@ -519,30 +602,38 @@ window.payDebt = async function(id) {
   const txId = 'TX-' + Date.now();
   await set(ref(db, `stores/${currentStoreId}/transactions/${txId}`), { id: txId, date: new Date().toISOString(), note: 'تحصيل دين ' + c.name, amount: amt });
   if (c.phone) sendSMS(c.phone, `مرحبا ${c.name}، تم استلام ${amt.toFixed(2)} دج. المتبقي عليك: ${Math.max(0, c.debt - amt).toFixed(2)} دج. شكرًا لك.`);
+  await notifyAdmins(`💰 تحصيل دين: ${c.name} دفع ${amt.toFixed(2)} دج. المتبقي: ${Math.max(0, c.debt - amt).toFixed(2)} دج`);
   alert('تم التحصيل');
 }
 window.addExpense = async function() {
   const amt = parseFloat(document.getElementById('expAmount').value); if (!amt) return alert('أدخل المبلغ');
   const txId = 'TX-' + Date.now();
-  await set(ref(db, `stores/${currentStoreId}/transactions/${txId}`), { id: txId, date: new Date().toISOString(), note: document.getElementById('expType').value + ' ' + document.getElementById('expNote').value, amount: -amt });
+  const type = document.getElementById('expType').value;
+  await set(ref(db, `stores/${currentStoreId}/transactions/${txId}`), { id: txId, date: new Date().toISOString(), note: type + ' ' + document.getElementById('expNote').value, amount: -amt });
+  await notifyAdmins(`💸 مصروف جديد: ${type} بمبلغ ${amt.toFixed(2)} دج`);
   document.getElementById('expAmount').value = ''; document.getElementById('expNote').value = ''; alert('تم الخصم');
 }
 window.addWorker = async function() {
   const name = document.getElementById('wName').value; const salary = parseFloat(document.getElementById('wSalary').value);
   if (!name || !salary) return alert('أدخل الاسم والراتب');
   const id = Date.now(); await set(ref(db, `stores/${currentStoreId}/workers/${id}`), { id, name, role: document.getElementById('wRole').value, salary, advances: 0 });
+  await notifyAdmins(`👷 تم إضافة عامل جديد: ${name} (الراتب: ${salary} دج)`);
   document.getElementById('wName').value = ''; document.getElementById('wRole').value = ''; document.getElementById('wSalary').value = ''; alert('تمت الإضافة');
 }
 window.takeAdvance = async function(id) {
   const w = state.workers.find(x => x.id === id); const amt = parseFloat(prompt(`الراتب: ${w.salary}\nكم سلفة؟`)); if (!amt || amt <= 0) return;
   await set(ref(db, `stores/${currentStoreId}/workers/${id}/advances`), (w.advances || 0) + amt);
-  const txId = 'TX-' + Date.now(); await set(ref(db, `stores/${currentStoreId}/transactions/${txId}`), { id: txId, date: new Date().toISOString(), note: 'سلفة للعامل ' + w.name, amount: -amt }); alert('تم تسجيل السلفة');
+  const txId = 'TX-' + Date.now(); await set(ref(db, `stores/${currentStoreId}/transactions/${txId}`), { id: txId, date: new Date().toISOString(), note: 'سلفة للعامل ' + w.name, amount: -amt });
+  await notifyAdmins(`💸 سلفة للعامل ${w.name} بمبلغ ${amt.toFixed(2)} دج`);
+  alert('تم تسجيل السلفة');
 }
 window.paySalary = async function(id) {
   const w = state.workers.find(x => x.id === id); const net = w.salary - (w.advances || 0); if (net <= 0) return alert('العامل استلم راتبه كسلف!');
   if (!confirm(`راتب ${w.name}\nالمتبقي: ${net}\nدفع؟`)) return;
   const txId = 'TX-' + Date.now(); await set(ref(db, `stores/${currentStoreId}/transactions/${txId}`), { id: txId, date: new Date().toISOString(), note: 'راتب ' + w.name, amount: -net });
-  await set(ref(db, `stores/${currentStoreId}/workers/${id}/advances`), 0); alert('تم دفع الراتب');
+  await set(ref(db, `stores/${currentStoreId}/workers/${id}/advances`), 0);
+  await notifyAdmins(`💵 تم دفع راتب العامل ${w.name} بمبلغ ${net.toFixed(2)} دج`);
+  alert('تم دفع الراتب');
 }
 window.deleteWorker = async function(id) { if (!confirm('حذف العامل؟')) return; await set(ref(db, `stores/${currentStoreId}/workers/${id}`), null); }
 window.remindAll = async function() {
@@ -560,7 +651,11 @@ function renderCart() {
 }
 function renderInventory() {
   const tbody = document.getElementById('inventoryTable'); if (!tbody) return;
-  tbody.innerHTML = state.products.map(p => { let imgHtml = p.img?.startsWith('http') ? `<img src="${p.img}" style="width:30px;height:30px;border-radius:4px;object-fit:cover;">` : `<div style="font-size:20px;text-align:center;">${p.img || '📦'}</div>`; return `<tr><td>${imgHtml} <strong>${p.name}</strong></td><td style="color:${p.qty < 10 ? '#ef4444' : '#10b981'};font-weight:bold;">${p.qty}</td><td>${p.sell} دج</td><td><button class="btn btn-outline btn-sm" onclick="editProduct(${p.id})">✏️</button> <button class="btn btn-danger btn-sm" onclick="deleteProduct(${p.id})">✖</button></td></tr>`; }).join('') || '<tr><td colspan="4" style="text-align:center">لا توجد منتجات</td></tr>';
+  tbody.innerHTML = state.products.map(p => { 
+    let imgHtml = p.img?.startsWith('http') ? `<img src="${p.img}" style="width:30px;height:30px;border-radius:4px;object-fit:cover;">` : `<div style="font-size:20px;text-align:center;">${p.img || '📦'}</div>`; 
+    let restockBtn = p.qty <= LOW_STOCK_THRESHOLD ? `<button class="btn btn-warning btn-sm" onclick="openRestockModal(${p.id})">➕ تعبئة</button>` : '';
+    return `<tr><td>${imgHtml} <strong>${p.name}</strong></td><td style="color:${p.qty <= LOW_STOCK_THRESHOLD ? '#ef4444' : '#10b981'};font-weight:bold;">${p.qty}</td><td>${p.sell} دج</td><td>${restockBtn} <button class="btn btn-outline btn-sm" onclick="editProduct(${p.id})">✏️</button> <button class="btn btn-danger btn-sm" onclick="deleteProduct(${p.id})">✖</button></td></tr>`; 
+  }).join('') || '<tr><td colspan="4" style="text-align:center">لا توجد منتجات</td></tr>';
 }
 function renderClients() {
   const tbody = document.getElementById('clientsTable'); if (!tbody) return;
